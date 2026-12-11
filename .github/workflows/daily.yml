@@ -1,0 +1,39 @@
+name: Daily Marco Aurelio Quote
+
+on:
+  schedule:
+    - cron: '0 9 * * *'   # Ogni giorno alle 09:00 UTC (10:00 o 11:00 in Italia)
+  workflow_dispatch:       # Permette di avviarlo manualmente per test
+
+permissions:
+  contents: write          # Necessario per salvare used_quotes.json aggiornato
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run script
+        env:
+          CLIPCLOUD_API_KEY: ${{ secrets.CLIPCLOUD_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python main.py
+
+      - name: Commit updated used_quotes.json
+        run: |
+          git config user.name "GitHub Actions Bot"
+          git config user.email "actions@github.com"
+          git add used_quotes.json
+          git diff --cached --quiet || git commit -m "chore: update used quotes [skip ci]"
+          git push
