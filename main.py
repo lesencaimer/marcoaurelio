@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import time
 import requests
 from datetime import datetime
 
@@ -11,6 +12,8 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 
 CITAZIONI_PATH = "citazioni.json"
 USED_QUOTES_PATH = "used_quotes.json"
+
+CLIPCLOUD_BASE_URL = "https://clipcloud.clipai.pro"
 
 
 def load_json(path):
@@ -31,21 +34,40 @@ def get_new_quote(citazioni, used_ids):
 
 
 def generate_image(prompt):
-    """Chiama ClipCloud e restituisce l'URL dell'immagine generata."""
-    # ATTENZIONE: l'endpoint e la struttura della risposta vanno verificati
-    # sulla documentazione ufficiale di ClipCloud. Qui usiamo un esempio generico.
-    url = "https://api.clipcloud.com/v1/generate"  # <-- SOSTITUIRE CON L'ENDPOINT ESATTO
-    headers = {"Authorization": f"Bearer {CLIPCLOUD_API_KEY}"}
+    """Chiama ClipCloud (POST + GET) e restituisce l'URL dell'immagine generata."""
+    # FASE 1: richiesta di generazione
+    post_url = f"{CLIPCLOUD_BASE_URL}/api/creation?apikey={CLIPCLOUD_API_KEY}"
     payload = {
         "prompt": prompt,
-        "style": "FullHD-HQ-h",
-        "num_images": 1
+        "styleName": "FullHD-HQ-h",  # stile consigliato per prompt semplici
+        "count": 1
     }
-    response = requests.post(url, json=payload, headers=headers)
+    headers = {"Content-Type": "application/json"}
+    response = requests.post(post_url, json=payload, headers=headers)
     response.raise_for_status()
     data = response.json()
-    # La risposta potrebbe contenere un ID di creazione; qui assumiamo che ci sia già l'URL.
-    return data["results"][0]  # <-- ADATTARE ALLA STRUTTURA REALE
+
+    if not data.get("success"):
+        raise Exception(f"Errore nella richiesta di generazione: {data}")
+
+    creation_id = data["creation_id"]
+    print(f"Generazione avviata, creation_id: {creation_id}")
+
+    # FASE 2: polling per ottenere il risultato
+    get_url = f"{CLIPCLOUD_BASE_URL}/api/creation/{creation_id}?apikey={CLIPCLOUD_API_KEY}"
+    for tentativo in range(10):  # massimo 10 tentativi
+        time.sleep(3)  # attesa tra un tentativo e l'altro
+        result = requests.get(get_url)
+        result.raise_for_status()
+        result_data = result.json()
+
+        if result_data.get("success") and result_data.get("results"):
+            # results è una lista di URL
+            return result_data["results"][0]
+
+        print(f"Immagine non ancora pronta (tentativo {tentativo + 1}/10): {result_data.get('message', '')}")
+
+    raise Exception("Timeout: l'immagine non è stata generata entro il tempo massimo.")
 
 
 def send_to_telegram(image_url, testo, fonte):
